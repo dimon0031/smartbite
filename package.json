@@ -1,0 +1,15 @@
+{
+  "name": "smartbite",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SmartBite — попередні замовлення їдальні у Telegram",
+  "engines": { "node": ">=24.0.0" },
+  "scripts": {
+    "start": "node --env-file=.env src/main.js",
+    "test": "node --test --experimental-test-coverage",
+    "check": "node --env-file=.env scripts/check.js",
+    "admin": "node --env-file=.env scripts/admin.js",
+    "backup": "node --env-file=.env scripts/backup.js"
+  }
+}
