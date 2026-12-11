@@ -6,14 +6,52 @@ import { randomUUID } from 'node:crypto';
 export class Bot {
   constructor(engine) { this.e = engine; }
   send(s, user, text, rows = []) { return this.e.emit(s, user, text, rows); }
-  home(s, user, category = 'all', page = 0) {
+  home(s, user, category = 'all') {
     const c = this.e.c;
-    const all = s.products.filter(p => p.active && p.stock > 0 && (category === 'all' || p.category === category));
-    const menu = all.slice(page * 6, (page + 1) * 6);
+    if (Object.hasOwn(categories, category)) return this.dishes(s, user, category);
     const slots = availableSlots(s, c, this.e.now(), 1);
-    const banner = c.mode === 'demo' ? '🧪 ДЕМО — їжа не готується, гроші не списуються.\n\n' : c.mode === 'mono_test' ? '🧪 ТЕСТ ПЛАТІЖНОГО СЕРВІСУ — реальних списань немає.\n\n' : '';
-    return this.send(s, user, `${banner}🍽 SmartBite · меню\nЗамовляйте без черги протягом робочого дня.\nГодини: ${c.open}–${c.close} (${c.timezone}).\n${s.paused ? '⏸ Прийом замовлень призупинено.' : slots.length ? `Найближча видача: ${slotLabel(slots[0], c)} · приблизно ${Math.ceil((slots[0] - this.e.now()) / 60000)} хв.` : 'Сьогодні доступних вікон немає.'}\n\n${menu.map(p => `${p.name}\n${money(p.price)} · доступно ${p.stock}`).join('\n\n') || 'Страви поки недоступні.'}`,
-      [...Object.entries(categories).reduce((rows, [key, name], i) => { if (i % 2 === 0) rows.push([]); rows.at(-1).push(b(name, `menu:${key}:0`)); return rows; }, []), ...menu.map(p => [b(`＋ ${p.name} · ${money(p.price)}`, `add:${p.id}`)]), ...(page > 0 ? [[b('← Попередні страви', `menu:${category}:${page - 1}`)]] : []), ...(all.length > (page + 1) * 6 ? [[b('Ще страви →', `menu:${category}:${page + 1}`)]] : []), [b('🛒 Кошик', 'cart'), b('🧾 Мої замовлення', 'orders')], [b('Умови й допомога', 'help')], ...(this.e.admins(s).includes(user) ? [[b('👩‍🍳 Кухня', 'kitchen')]] : [])]);
+    const rows = [];
+    for (const [key, name] of Object.entries(categories)) {
+      if (!rows.length || rows.at(-1).length === 2) rows.push([]);
+      rows.at(-1).push(b(name, 'menu:' + key));
+    }
+    rows.push([b('🔎 Знайти страву', 'search'), this.cartButton(s, user)], [b('Мої замовлення', 'orders'), b('Допомога', 'help')]);
+    if (this.e.admins(s).includes(user)) rows.push([b('Кухня', 'kitchen')]);
+    const pickup = slots.length ? 'Найближча видача ' + slotLabel(slots[0], c) + ' · приблизно ' + Math.ceil((slots[0] - this.e.now()) / 60000) + ' хв.' : 'Сьогодні вільних вікон немає.';
+    const mode = c.mode === 'mono' ? '' : '🧪 Тестове меню · без списання коштів\n';
+    return this.send(s, user, mode + '🍽 SmartBite\n' + (s.paused ? 'Прийом замовлень призупинено.' : pickup) + '\n\nОбери категорію або напиши назву страви.', rows);
+  }
+  cartButton(s, user) {
+    const entries = Object.entries(s.carts[user] || {});
+    const count = entries.reduce((sum, [, qty]) => sum + qty, 0);
+    const total = entries.reduce((sum, [id, qty]) => sum + this.e.product(s, id).price * qty, 0);
+    return b(count ? '🛒 ' + count + ' порц. · ' + money(total) : '🛒 Кошик', 'cart');
+  }
+  dishes(s, user, section, page = 0) {
+    const searching = section === 'find';
+    const query = searching ? s.searchTerms?.[user] || '' : '';
+    const normalize = text => text.toLocaleLowerCase('uk').replace(/[’ʼ'`]/g, '');
+    const words = normalize(query).split(/\s+/);
+    const dishes = s.products.filter(p => p.active && p.stock > 0 && (searching
+      ? query && words.every(word => normalize(p.name).includes(word)) : p.category === section));
+    // All pilot categories fit on one screen. Keep larger custom menus within Telegram's keyboard limit.
+    const size = 15;
+    page = Math.min(Math.max(0, Number(page) || 0), Math.max(0, Math.ceil(dishes.length / size) - 1));
+    const rows = dishes.slice(page * size, (page + 1) * size).map(p => {
+      const qty = s.carts[user]?.[p.id] || 0;
+      const args = [p.id, section, page].join(':');
+      const label = p.name.split(' · ')[0] + ' · ' + (p.price / 100) + ' грн';
+      return [b((qty ? qty + ' × ' : '＋ ') + label, 'pick:' + args), ...(qty ? [b('−1', 'less:' + args)] : [])];
+    });
+    if (dishes.length > size) {
+      const navigation = [];
+      if (page) navigation.push(b('←', 'browse:' + section + ':' + (page - 1)));
+      if ((page + 1) * size < dishes.length) navigation.push(b('Далі →', 'browse:' + section + ':' + (page + 1)));
+      rows.push(navigation);
+    }
+    rows.push([b('← Категорії', 'menu'), this.cartButton(s, user)]);
+    const title = searching ? '🔎 «' + query + '»' : categories[section];
+    return this.send(s, user, title + '\n' + (dishes.length ? 'Натисни на страву, щоб додати порцію.' : 'Доступних страв не знайдено. Спробуй іншу назву або категорію.'), rows);
   }
   cart(s, user) {
     const cart = Object.entries(s.carts[user] || {}).map(([id, qty]) => ({ ...this.e.product(s, id), qty }));
@@ -88,7 +126,13 @@ export class Bot {
   route(s, user, data) {
     const [action, id, value, extra, expectedPrice] = data.split(':');
     switch (action) {
-      case 'menu': return this.home(s, user, id || 'all', Math.max(0, Number(value) || 0));
+      case 'menu': return this.home(s, user, id || 'all');
+      case 'search': return this.send(s, user, '🔎 Напиши назву страви або її частину, наприклад «компот».', [[b('← Категорії', 'menu')]]);
+      case 'pick':
+      case 'less':
+        this.e.cart(s, user, id, action === 'pick' ? 1 : -1);
+        return this.dishes(s, user, value, extra);
+      case 'browse': return this.dishes(s, user, id, value);
       case 'help': return this.send(s, user, `${this.terms()}\n\nПідтримка: ${this.e.c.support}\n/id — ваш Telegram ID\n/privacy — дані та приватність`, [[b('Меню', 'menu')]]);
       case 'add': this.e.cart(s, user, id, 1); return this.cart(s, user);
       case 'sub': this.e.cart(s, user, id, -1); return this.cart(s, user);
@@ -171,6 +215,10 @@ export class Bot {
         }
       }
       this.e.audit(s, user, text.slice(0, 160)); return this.stock(s, user);
+    }
+    if (raw && !raw.startsWith('/')) {
+      (s.searchTerms ||= {})[user] = text.trim().slice(0, 80);
+      return this.dishes(s, user, 'find');
     }
     return this.send(s, user, 'Скористайтеся меню /start. Ваші замовлення: /orders. Допомога: /help.', [[b('Відкрити меню', 'menu')]]);
   }

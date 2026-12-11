@@ -8,6 +8,7 @@ import { Engine } from './engine.js';
 import { Bot } from './bot.js';
 import { Telegram, Payments } from './api.js';
 import { Worker } from './worker.js';
+import { kitchenHandler } from './kitchen.js';
 
 const c = config();
 if (!c.token) throw new Error('Додайте BOT_TOKEN у .env');
@@ -26,12 +27,10 @@ const store = new Store(c.dbPath), e = new Engine(store, c), bot = new Bot(e), t
 if (store.read().payments.some(p => p.mode !== c.mode)) throw new Error('При зміні платіжного режиму використайте окремий DB_PATH.');
 let running = true, lastPoll = 0, lastWorker = 0, pollFailures = 0;
 const log = (event, code) => console.log(JSON.stringify({ at: new Date().toISOString(), event, ...(code ? { code } : {}) }));
-const health = createServer((req, res) => {
-  if (req.url !== '/health') { res.writeHead(404).end(); return; }
+const health = createServer(kitchenHandler(e, () => {
   const healthy = running && Date.now() - lastPoll < 90000 && Date.now() - lastWorker < 120000;
-  res.writeHead(healthy ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify({ status: healthy ? 'ok' : 'starting_or_degraded', mode: c.mode, lastPoll, lastWorker }));
-});
+  return { status: healthy ? 'ok' : 'starting_or_degraded', mode: c.mode, lastPoll, lastWorker };
+}));
 health.on('error', () => log('health_port_unavailable'));
 health.listen(Number(process.env.HEALTH_PORT || 8787), '127.0.0.1');
 for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => { running = false; health.close(); log('stopping'); });
@@ -49,6 +48,17 @@ async function connectTelegram() {
   return me;
 }
 
+worker.recover();
+const background = (async () => {
+  while (running) {
+    try {
+      await worker.tick(Date.now() - lastPoll < 90000);
+      lastWorker = Date.now();
+    } catch { log('worker_retry'); }
+    await sleep(1200);
+  }
+})();
+
 try {
   let me;
   while (running && !me) {
@@ -61,13 +71,7 @@ try {
     }
   }
   if (!me) throw new Error('Зупинено під час підключення');
-  worker.recover(); log('started', `@${me.username} / ${c.mode}`);
-  const background = (async () => {
-    while (running) {
-      try { await worker.tick(); lastWorker = Date.now(); } catch { log('worker_retry'); }
-      await sleep(1200);
-    }
-  })();
+  log('started', `@${me.username} / ${c.mode}`);
   while (running) {
     try {
       const updates = await tg.call('getUpdates', { offset: store.read().offset, timeout: c.pollSeconds, allowed_updates: ['message','callback_query'] });
@@ -83,6 +87,5 @@ try {
       else await sleep(Math.min(30000, 1000 * 2 ** Math.min(++pollFailures, 5)));
     }
   }
-  await background;
 } catch (error) { log('startup_failed', error.code || error.message); process.exitCode = 1; }
-finally { running = false; health.close(); store.close(); }
+finally { running = false; health.close(); await background; store.close(); }

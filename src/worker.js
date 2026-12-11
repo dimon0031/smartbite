@@ -107,8 +107,9 @@ export class Worker {
     }
     this.mutate(s => { s.outbox = s.outbox.filter(x => !x.sent || x.sent > this.e.now() - 7 * 86400000); });
   }
-  async tick() {
+  async tick(canNotify = true) {
     this.mutate(s => this.e.expire(s));
-    await this.invoices(); await this.paymentStatuses(); await this.refunds(); await this.notifications();
+    await this.invoices(); await this.paymentStatuses(); await this.refunds();
+    if (canNotify) await this.notifications();
   }
 }

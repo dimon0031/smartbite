@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#173b30"><title>SmartBite · Кухня</title><link rel="stylesheet" href="/kitchen.css"><script type="module" src="/kitchen.js"></script></head>
+<body>
+<header><div class="top"><a class="brand" href="/kitchen" aria-label="SmartBite — кухня"><span class="mark" aria-hidden="true">S</span> SmartBite</a><span class="workplace">Кухня</span><div class="clock"><span id="date"></span><b id="clock"></b></div></div></header>
+<main>
+<div class="toolbar"><nav aria-label="Робоче місце"><button class="tab selected" data-tab="queue" aria-pressed="true">Черга замовлень</button><button class="tab" data-tab="stock" aria-pressed="false">Меню та залишки</button></nav><div class="indicators"><span id="mode"></span><span id="online" role="status">Підключення…</span></div></div>
+<div id="alert" class="alert" role="alert" hidden></div>
+<section id="queue">
+<div class="section-head"><div><h1>Черга замовлень</h1><p id="summary">Отримуємо замовлення…</p></div><button id="pause" class="secondary" disabled>Призупинити прийом</button></div>
+<div class="board" id="board"></div>
+<details id="finished"><summary>Видано сьогодні <span id="issued-count">0</span></summary><div id="issued"></div></details>
+</section>
+<section id="stock" hidden><div class="section-head"><div><h1>Меню та залишки</h1><p>Вільні порції для онлайн-замовлень</p></div><label class="search"><span>Пошук страви</span><input id="filter" type="search" placeholder="Назва страви" autocomplete="off"></label></div>
+<div id="categories" class="filters" aria-label="Категорії"></div><div class="tablewrap"><table><thead><tr><th>Страва</th><th>Ціна</th><th>Порції</th><th>У меню</th><th><span class="sr">Дія</span></th></tr></thead><tbody id="products"></tbody></table></div></section>
+</main>
+<dialog id="dialog"><form id="form"><h2 id="dialog-title"></h2><div id="fields"></div><p id="form-error" class="err" role="alert"></p><div class="dialog-actions"><button type="button" id="dismiss" class="secondary">Назад</button><button id="submit" class="primary" type="submit">Підтвердити</button></div></form></dialog>
+</body></html>
